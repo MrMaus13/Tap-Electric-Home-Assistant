@@ -96,7 +96,27 @@ class TapElectricDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         meter_data = await self._async_fetch_active_session_meter_data(
             active_sessions
         )
-        tariffs = await self._async_fetch_latest_tariffs(charger_cdrs)
+        last_sessions: dict[str, dict[str, Any] | None] = {}
+        matched_cdrs: dict[str, dict[str, Any] | None] = {}
+        for charger in chargers:
+            charger_id = _extract_charger_id(charger)
+            if charger_id is None:
+                continue
+
+            active_session = _match_active_session(charger_id, active_sessions)
+            last_session = _match_latest_session(
+                charger_id,
+                sessions,
+                exclude_session_id=_extract_session_id(active_session),
+            )
+            last_sessions[charger_id] = last_session
+            matched_cdrs[charger_id] = _match_cdr_to_session(
+                charger_id,
+                last_session,
+                charger_cdrs,
+            )
+
+        tariffs = await self._async_fetch_matched_tariffs(matched_cdrs)
 
         await self._async_backfill_historical_sessions(
             chargers,
@@ -119,12 +139,8 @@ class TapElectricDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
 
             active_session = _match_active_session(charger_id, active_sessions)
-            last_session = _match_latest_session(
-                charger_id,
-                sessions,
-                exclude_session_id=_extract_session_id(active_session),
-            )
-            latest_cdr = _match_latest_cdr(charger_id, charger_cdrs)
+            last_session = last_sessions.get(charger_id)
+            matched_cdr = matched_cdrs.get(charger_id)
             status = statuses.get(charger_id, {})
 
             charger_snapshots[charger_id] = _build_charger_snapshot(
@@ -133,7 +149,7 @@ class TapElectricDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 status=status,
                 active_session=active_session,
                 last_session=last_session,
-                latest_cdr=latest_cdr,
+                matched_cdr=matched_cdr,
                 latest_tariff=tariffs.get(charger_id),
                 meter_data=meter_data.get(charger_id, []),
                 history_state=self._history_state or _default_history_state(),
@@ -228,19 +244,14 @@ class TapElectricDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return dict(await asyncio.gather(*tasks))
 
-    async def _async_fetch_latest_tariffs(
+    async def _async_fetch_matched_tariffs(
         self,
-        charger_cdrs: list[dict[str, Any]],
+        matched_cdrs: Mapping[str, Mapping[str, Any] | None],
     ) -> dict[str, dict[str, Any]]:
-        """Fetch and cache the tariff referenced by each charger's latest CDR."""
+        """Fetch tariffs referenced by CDRs matched to the latest sessions."""
         tariff_ids_by_charger: dict[str, str] = {}
-        for charger_id in {
-            charger_id
-            for cdr in charger_cdrs
-            if (charger_id := _extract_cdr_charger_id(cdr)) is not None
-        }:
-            latest_cdr = _match_latest_cdr(charger_id, charger_cdrs)
-            tariff_id = _extract_first_tariff_id(latest_cdr)
+        for charger_id, matched_cdr in matched_cdrs.items():
+            tariff_id = _extract_first_tariff_id(matched_cdr)
             if tariff_id is not None:
                 tariff_ids_by_charger[charger_id] = tariff_id
 
@@ -260,8 +271,9 @@ class TapElectricDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     err,
                 )
                 continue
-            if tariff:
-                self._tariff_cache[tariff_id] = tariff
+            self._tariff_cache[tariff_id] = (
+                tariff if tariff and _tariff_has_meaningful_values(tariff) else {}
+            )
 
         return {
             charger_id: self._tariff_cache[tariff_id]
@@ -511,7 +523,7 @@ def _build_charger_snapshot(
     status: Mapping[str, Any],
     active_session: Mapping[str, Any] | None,
     last_session: Mapping[str, Any] | None,
-    latest_cdr: Mapping[str, Any] | None,
+    matched_cdr: Mapping[str, Any] | None,
     latest_tariff: Mapping[str, Any] | None,
     meter_data: list[dict[str, Any]],
     history_state: Mapping[str, Any],
@@ -522,7 +534,7 @@ def _build_charger_snapshot(
     """Merge raw payloads into one normalized charger snapshot."""
     active_session = active_session or {}
     last_session = last_session or {}
-    latest_cdr = latest_cdr or {}
+    matched_cdr = matched_cdr or {}
     latest_tariff = latest_tariff or {}
 
     charger_payloads = _candidate_payloads(charger)
@@ -535,7 +547,7 @@ def _build_charger_snapshot(
 
     active_session_payloads = _candidate_payloads(active_session)
     last_session_payloads = _candidate_payloads(last_session)
-    cdr_payloads = _candidate_payloads(latest_cdr)
+    cdr_payloads = _candidate_payloads(matched_cdr)
     tariff_payloads = _candidate_payloads(latest_tariff)
 
     session_start = _extract_datetime(
@@ -797,7 +809,9 @@ def _build_charger_snapshot(
         "last_used_tariff_idle_hour": last_used_tariff_idle_hour,
         "last_used_tariff_currency": last_used_tariff_currency,
         "last_used_tariff_type": last_used_tariff_type,
-        "last_used_tariff_id": _extract_first_tariff_id(latest_cdr),
+        "last_used_tariff_id": (
+            _extract_first_tariff_id(matched_cdr) if latest_tariff else None
+        ),
         "historical_synced_energy_kwh": historical_synced_energy_kwh,
         "api_historical_energy_kwh": api_historical_energy_kwh,
         "historical_synced_cost": historical_synced_cost,
@@ -818,7 +832,7 @@ def _build_charger_snapshot(
             "status": dict(status),
             "active_session": dict(active_session),
             "last_session": dict(last_session),
-            "latest_cdr": _safe_cdr_debug_payload(latest_cdr),
+            "matched_cdr": _safe_cdr_debug_payload(matched_cdr),
             "latest_tariff": dict(latest_tariff),
             "meter_data": {
                 "sample_count": len(meter_data),
@@ -1068,33 +1082,128 @@ def _extract_first_tariff_id(cdr: Mapping[str, Any] | None) -> str | None:
     return str(tariff_id) if tariff_id not in (None, "") else None
 
 
-def _cdr_sort_key(cdr: Mapping[str, Any]) -> datetime:
-    """Return the most useful CDR timestamp for ordering."""
-    value = _coalesce(
-        _candidate_payloads(cdr),
-        (
-            "endDateTime",
-            "end_date_time",
-            "createdAt",
-            "created_at",
-            "startDateTime",
-            "start_date_time",
-        ),
-    )
-    return _extract_datetime(value) or datetime.min.replace(tzinfo=UTC)
-
-
-def _match_latest_cdr(
+def _match_cdr_to_session(
     charger_id: str,
+    session: Mapping[str, Any] | None,
     charger_cdrs: Iterable[dict[str, Any]],
 ) -> dict[str, Any] | None:
-    """Return the newest CDR for one charger."""
-    matches = [
-        cdr
-        for cdr in charger_cdrs
-        if _extract_cdr_charger_id(cdr) == charger_id
+    """Return the CDR belonging to a completed session, if safely identifiable."""
+    if not session:
+        return None
+
+    session_payloads = _candidate_payloads(session)
+    session_id = _extract_session_id(session)
+    session_start = _extract_datetime(
+        _coalesce(
+            session_payloads,
+            ("start_time", "started_at", "startTime", "startedAt"),
+        )
+    )
+    session_end = _extract_datetime(
+        _coalesce(
+            session_payloads,
+            ("end_time", "ended_at", "endTime", "endedAt"),
+        )
+    )
+    session_energy = _extract_energy_kwh(
+        session_payloads,
+        (
+            "session_energy_kwh",
+            "energy_delivered_kwh",
+            "charged_energy_kwh",
+            "energy_kwh",
+            "sessionEnergyKwh",
+            "energyDeliveredKwh",
+            "chargedEnergyKwh",
+            "energyKwh",
+            "wh",
+        ),
+    )
+
+    matches: list[dict[str, Any]] = []
+    for cdr in charger_cdrs:
+        if _extract_cdr_charger_id(cdr) != charger_id:
+            continue
+
+        cdr_payloads = _candidate_payloads(cdr)
+        referenced_session_id = _coalesce(
+            cdr_payloads,
+            (
+                "sessionId",
+                "session_id",
+                "chargerSessionId",
+                "charger_session_id",
+                "transactionId",
+                "transaction_id",
+            ),
+        )
+        if (
+            session_id is not None
+            and referenced_session_id is not None
+            and str(referenced_session_id) == session_id
+        ):
+            matches.append(cdr)
+            continue
+
+        cdr_start = _extract_datetime(
+            _coalesce(cdr_payloads, ("startDateTime", "start_date_time"))
+        )
+        cdr_end = _extract_datetime(
+            _coalesce(cdr_payloads, ("endDateTime", "end_date_time"))
+        )
+        if (
+            session_start is None
+            or session_end is None
+            or cdr_start is None
+            or cdr_end is None
+            or abs((session_start - cdr_start).total_seconds()) > 5
+            or abs((session_end - cdr_end).total_seconds()) > 5
+        ):
+            continue
+
+        cdr_energy = _extract_float(
+            _coalesce(cdr_payloads, ("totalEnergy", "total_energy"))
+        )
+        if (
+            session_energy is not None
+            and cdr_energy is not None
+            and abs(session_energy - cdr_energy)
+            > max(0.05, session_energy * 0.005)
+        ):
+            continue
+
+        matches.append(cdr)
+
+    if len(matches) != 1:
+        if len(matches) > 1:
+            _LOGGER.warning(
+                "Ignoring ambiguous Tap Electric CDR match for session %s on charger %s",
+                session_id,
+                charger_id,
+            )
+        return None
+
+    return matches[0]
+
+
+def _tariff_has_meaningful_values(tariff: Mapping[str, Any]) -> bool:
+    """Return whether a tariff payload contains usable pricing information."""
+    payloads = _candidate_payloads(tariff)
+    values = [
+        _extract_float(_coalesce(payloads, keys))
+        for keys in (
+            ("costPerKwh", "cost_per_kwh"),
+            ("costPerStart", "cost_per_start"),
+            ("costPerHour", "cost_per_hour"),
+            ("costPerIdleHour", "cost_per_idle_hour"),
+        )
     ]
-    return max(matches, key=_cdr_sort_key) if matches else None
+    tariff_type = str(
+        _coalesce(payloads, ("type", "tariff_type")) or ""
+    ).casefold()
+    if tariff_type == "adhoc" and all(value in (None, 0.0) for value in values):
+        return False
+    return any(value is not None for value in values)
 
 
 def _calculate_cdr_totals(
