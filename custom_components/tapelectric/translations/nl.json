@@ -52,10 +52,10 @@
         "name": "Duur laatste sessie"
       },
       "last_session_cost_ex_vat": {
-        "name": "Kosten laatste sessie excl. btw"
+        "name": "CDR-kosten bij laatste sessie excl. btw"
       },
       "last_session_energy_cost_ex_vat": {
-        "name": "Energiekosten laatste sessie excl. btw"
+        "name": "CDR-energiekosten bij laatste sessie excl. btw"
       },
       "last_session_idle_duration": {
         "name": "Idle-duur laatste sessie"
@@ -67,16 +67,16 @@
         "name": "Totale CDR-kosten excl. btw"
       },
       "last_used_tariff_kwh": {
-        "name": "Laatst gebruikt energietarief"
+        "name": "Energietarief gekoppelde CDR"
       },
       "last_used_tariff_start": {
-        "name": "Laatst gebruikt starttarief"
+        "name": "Starttarief gekoppelde CDR"
       },
       "last_used_tariff_hour": {
-        "name": "Laatst gebruikt laadtijdtarief"
+        "name": "Laadtijdtarief gekoppelde CDR"
       },
       "last_used_tariff_idle_hour": {
-        "name": "Laatst gebruikt idle-tarief"
+        "name": "Idle-tarief gekoppelde CDR"
       }
     },
     "binary_sensor": {

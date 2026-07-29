@@ -23,7 +23,8 @@ This repository is structured for installation through HACS and follows modern H
   - Connector status
   - Charging current from active-session meter data
   - Current session energy
-  - Last session energy, end time, duration, and cost excluding VAT
+  - Last session energy, end time, and duration
+  - CDR costs only when the CDR can be matched exactly to that session
   - Historical synced energy
   - CDR energy and cost totals
   - Session start time
@@ -122,9 +123,12 @@ It does not reconstruct a full historical power curve unless the Tap Electric AP
 - Historical backfill is only as complete as the sessions endpoint response or pagination that the Tap Electric API exposes.
 - The currently confirmed production endpoints expose current in amperes during
   an active session, but not a reliable live power value in watts.
-- Tap exposes tariff details only by tariff ID. The integration derives that ID
-  from the latest charger CDR, so tariff entities deliberately describe the
-  **last-used tariff**, not a guaranteed current location default.
+- The public Tap API does not expose the current default location tariff.
+  Tariff entities describe only the tariff returned for a CDR that can be
+  matched to the latest completed session. Empty `Adhoc` tariffs are shown as
+  unavailable instead of as a misleading zero tariff.
+- A CDR cost is not the same value as the owner payout shown as **te ontvangen**
+  in the Tap portal.
 - Charging current is available only while an active charger session can be
   matched to session meter data.
 - New chargers added after setup may require a reload of the integration if Home Assistant has not yet created the matching entities.

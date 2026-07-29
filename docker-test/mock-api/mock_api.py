@@ -101,6 +101,16 @@ SESSIONS = {
             "status": "completed",
         },
         {
+            "id": "session-historic-without-cdr",
+            "charger_id": "charger-1",
+            "start_time": "2026-03-17T15:00:00Z",
+            "end_time": "2026-03-17T17:00:00Z",
+            "energy_delivered_kwh": 8.4,
+            "total_cost": 2.02,
+            "currency": "EUR",
+            "status": "completed",
+        },
+        {
             "id": "session-historic-2",
             "charger_id": "charger-2",
             "start_time": "2026-03-15T18:00:00Z",

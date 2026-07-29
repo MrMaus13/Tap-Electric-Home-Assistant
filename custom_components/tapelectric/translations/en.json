@@ -52,10 +52,10 @@
         "name": "Last session duration"
       },
       "last_session_cost_ex_vat": {
-        "name": "Last session cost excl. VAT"
+        "name": "Matched CDR cost excl. VAT"
       },
       "last_session_energy_cost_ex_vat": {
-        "name": "Last session energy cost excl. VAT"
+        "name": "Matched CDR energy cost excl. VAT"
       },
       "last_session_idle_duration": {
         "name": "Last session idle duration"
@@ -67,16 +67,16 @@
         "name": "CDR cost total excl. VAT"
       },
       "last_used_tariff_kwh": {
-        "name": "Last used energy tariff"
+        "name": "Matched CDR energy tariff"
       },
       "last_used_tariff_start": {
-        "name": "Last used start tariff"
+        "name": "Matched CDR start tariff"
       },
       "last_used_tariff_hour": {
-        "name": "Last used charging time tariff"
+        "name": "Matched CDR charging time tariff"
       },
       "last_used_tariff_idle_hour": {
-        "name": "Last used idle tariff"
+        "name": "Matched CDR idle tariff"
       }
     },
     "binary_sensor": {
